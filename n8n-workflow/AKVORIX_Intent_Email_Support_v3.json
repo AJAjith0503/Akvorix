@@ -1,0 +1,711 @@
+{
+  "name": "AKVORIX — Intent Email Support (LangChain Agent)",
+  "active": false,
+  "nodes": [
+    {
+      "id": "node-01",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1,
+      "position": [100, 400],
+      "parameters": {
+        "pollTimes": {
+          "item": [{ "mode": "everyMinute" }]
+        },
+        "filters": {
+          "readStatus": "unread",
+          "labelIds": ["INBOX"]
+        },
+        "options": {
+          "downloadAttachments": false,
+          "returnOnlyBodyText": true
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GMAIL_CREDENTIAL_ID",
+          "name": "Gmail OAuth2 — AKVORIX Support"
+        }
+      }
+    },
+
+    {
+      "id": "node-02",
+      "name": "Extract Email Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [340, 400],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "message_id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "thread_id",
+              "value": "={{ $json.threadId || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "sender_name",
+              "value": "={{ $json.from.includes('<') ? $json.from.split('<')[0].trim().replace(/\"/g, '') : ($json.from.split('@')[0] || 'Valued Customer') }}",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "sender_email",
+              "value": "={{ ($json.from.match(/<(.+?)>/) ? $json.from.match(/<(.+?)>/)[1] : $json.from).trim().toLowerCase() }}",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "subject",
+              "value": "={{ $json.subject || '(No Subject)' }}",
+              "type": "string"
+            },
+            {
+              "id": "a6",
+              "name": "body",
+              "value": "={{ ($json.text || $json.snippet || '').substring(0, 4000) }}",
+              "type": "string"
+            },
+            {
+              "id": "a7",
+              "name": "received_at",
+              "value": "={{ $json.date || new Date().toISOString() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+
+    {
+      "id": "node-03",
+      "name": "Validate Sender",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [580, 400],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "combinator": "and" },
+          "conditions": [
+            {
+              "id": "v1",
+              "leftValue": "={{ $json.sender_email }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            },
+            {
+              "id": "v2",
+              "leftValue": "={{ $json.sender_email }}",
+              "rightValue": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+              "operator": { "type": "string", "operation": "regex" }
+            },
+            {
+              "id": "v3",
+              "leftValue": "={{ $json.sender_email }}",
+              "rightValue": "support@akvorix.com",
+              "operator": { "type": "string", "operation": "notEquals" }
+            }
+          ]
+        }
+      }
+    },
+
+    {
+      "id": "node-03b",
+      "name": "Stop Invalid Email",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [580, 620],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1",
+              "name": "stopped_reason",
+              "value": "Invalid or self-sent email — processing stopped.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+
+    {
+      "id": "node-04",
+      "name": "Lookup Email in Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [820, 300],
+      "parameters": {
+        "operation": "getAll",
+        "documentId": {
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEETS_ID_HERE"
+        },
+        "sheetName": {
+          "mode": "name",
+          "value": "Customers"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "email",
+              "condition": "eq",
+              "keyValue": "={{ $json.sender_email }}"
+            }
+          ]
+        },
+        "options": {
+          "returnAllMatches": true
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GSHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 — AKVORIX"
+        }
+      }
+    },
+
+    {
+      "id": "node-05",
+      "name": "Determine New or Existing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1060, 300],
+      "parameters": {
+        "jsCode": "// Pull email data extracted earlier\nconst email = $('Extract Email Data').item.json;\n\n// Check if Google Sheets returned a matching customer row\nconst results = $input.all();\nconst isExisting = results.length > 0 && results[0].json && results[0].json.email;\n\nif (isExisting) {\n  const customer = results[0].json;\n  return [{\n    json: {\n      // Email fields\n      message_id: email.message_id,\n      thread_id: email.thread_id,\n      sender_name: email.sender_name,\n      sender_email: email.sender_email,\n      subject: email.subject,\n      body: email.body,\n      received_at: email.received_at,\n      // Customer data from Sheets\n      user_type: 'existing',\n      customer_id: customer.customer_id || '',\n      customer_name: customer.customer_name || email.sender_name,\n      total_inquiries: (parseInt(customer.total_inquiries) || 0) + 1,\n      total_replies: parseInt(customer.total_replies) || 0,\n      first_contact_at: customer.first_contact_at || email.received_at,\n      greeting_type: 'Welcome back'\n    }\n  }];\n} else {\n  // Brand-new customer — generate a unique ID\n  const newId = 'CUS-' + new Date().toISOString().slice(0,10).replace(/-/g,'') + '-' +\n    Math.random().toString(36).substring(2,7).toUpperCase();\n  return [{\n    json: {\n      message_id: email.message_id,\n      thread_id: email.thread_id,\n      sender_name: email.sender_name,\n      sender_email: email.sender_email,\n      subject: email.subject,\n      body: email.body,\n      received_at: email.received_at,\n      user_type: 'new',\n      customer_id: newId,\n      customer_name: email.sender_name || 'Valued Customer',\n      total_inquiries: 1,\n      total_replies: 0,\n      first_contact_at: email.received_at,\n      greeting_type: 'Welcome'\n    }\n  }];\n}"
+      }
+    },
+
+    {
+      "id": "node-06",
+      "name": "IF Existing or New Customer",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1300, 300],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.user_type }}",
+              "rightValue": "existing",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      }
+    },
+
+    {
+      "id": "node-07a",
+      "name": "Set Returning Customer Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [1540, 180],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "rc1",
+              "name": "agent_prompt",
+              "value": "={{ 'You are replying to a RETURNING customer of AKVORIX.\\n\\nCustomer Name: ' + $json.sender_name + '\\nUser Type: EXISTING (has contacted AKVORIX before)\\nSubject of their email: ' + $json.subject + '\\nTheir message:\\n' + $json.body + '\\n\\nWrite a warm, professional 2-3 sentence reply paragraph. Start with: \"Welcome back, ' + $json.sender_name + '!\" Then acknowledge their new inquiry naturally. Do NOT include the 24-hour promise in your paragraph — it will be added automatically. Output ONLY the paragraph text, no greetings header, no sign-off, no subject line.' }}",
+              "type": "string"
+            },
+            {
+              "id": "rc2",
+              "name": "message_id",
+              "value": "={{ $json.message_id }}",
+              "type": "string"
+            },
+            {
+              "id": "rc3",
+              "name": "thread_id",
+              "value": "={{ $json.thread_id }}",
+              "type": "string"
+            },
+            {
+              "id": "rc4",
+              "name": "sender_name",
+              "value": "={{ $json.sender_name }}",
+              "type": "string"
+            },
+            {
+              "id": "rc5",
+              "name": "sender_email",
+              "value": "={{ $json.sender_email }}",
+              "type": "string"
+            },
+            {
+              "id": "rc6",
+              "name": "subject",
+              "value": "={{ $json.subject }}",
+              "type": "string"
+            },
+            {
+              "id": "rc7",
+              "name": "body",
+              "value": "={{ $json.body }}",
+              "type": "string"
+            },
+            {
+              "id": "rc8",
+              "name": "user_type",
+              "value": "={{ $json.user_type }}",
+              "type": "string"
+            },
+            {
+              "id": "rc9",
+              "name": "customer_id",
+              "value": "={{ $json.customer_id }}",
+              "type": "string"
+            },
+            {
+              "id": "rc10",
+              "name": "total_inquiries",
+              "value": "={{ $json.total_inquiries }}",
+              "type": "number"
+            },
+            {
+              "id": "rc11",
+              "name": "total_replies",
+              "value": "={{ $json.total_replies }}",
+              "type": "number"
+            },
+            {
+              "id": "rc12",
+              "name": "first_contact_at",
+              "value": "={{ $json.first_contact_at }}",
+              "type": "string"
+            },
+            {
+              "id": "rc13",
+              "name": "received_at",
+              "value": "={{ $json.received_at }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+
+    {
+      "id": "node-07b",
+      "name": "Set New Customer Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [1540, 420],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "nc1",
+              "name": "agent_prompt",
+              "value": "={{ 'You are replying to a NEW customer of AKVORIX — this is their first contact.\\n\\nCustomer Name: ' + $json.sender_name + '\\nUser Type: NEW (first time contacting AKVORIX)\\nSubject of their email: ' + $json.subject + '\\nTheir message:\\n' + $json.body + '\\n\\nWrite a warm, professional 2-3 sentence reply paragraph. Start with: \"Welcome, ' + $json.sender_name + '!\" Then briefly introduce AKVORIX as an AI automation and technology company, and acknowledge their inquiry naturally. Do NOT include the 24-hour promise in your paragraph — it will be added automatically. Output ONLY the paragraph text, no greetings header, no sign-off, no subject line.' }}",
+              "type": "string"
+            },
+            {
+              "id": "nc2",
+              "name": "message_id",
+              "value": "={{ $json.message_id }}",
+              "type": "string"
+            },
+            {
+              "id": "nc3",
+              "name": "thread_id",
+              "value": "={{ $json.thread_id }}",
+              "type": "string"
+            },
+            {
+              "id": "nc4",
+              "name": "sender_name",
+              "value": "={{ $json.sender_name }}",
+              "type": "string"
+            },
+            {
+              "id": "nc5",
+              "name": "sender_email",
+              "value": "={{ $json.sender_email }}",
+              "type": "string"
+            },
+            {
+              "id": "nc6",
+              "name": "subject",
+              "value": "={{ $json.subject }}",
+              "type": "string"
+            },
+            {
+              "id": "nc7",
+              "name": "body",
+              "value": "={{ $json.body }}",
+              "type": "string"
+            },
+            {
+              "id": "nc8",
+              "name": "user_type",
+              "value": "={{ $json.user_type }}",
+              "type": "string"
+            },
+            {
+              "id": "nc9",
+              "name": "customer_id",
+              "value": "={{ $json.customer_id }}",
+              "type": "string"
+            },
+            {
+              "id": "nc10",
+              "name": "total_inquiries",
+              "value": "={{ $json.total_inquiries }}",
+              "type": "number"
+            },
+            {
+              "id": "nc11",
+              "name": "total_replies",
+              "value": "={{ $json.total_replies }}",
+              "type": "number"
+            },
+            {
+              "id": "nc12",
+              "name": "first_contact_at",
+              "value": "={{ $json.first_contact_at }}",
+              "type": "string"
+            },
+            {
+              "id": "nc13",
+              "name": "received_at",
+              "value": "={{ $json.received_at }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+
+    {
+      "id": "node-08-llm",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [1780, 580],
+      "parameters": {
+        "modelName": "models/gemini-1.5-flash",
+        "options": {
+          "temperature": 0.7,
+          "maxOutputTokens": 512
+        }
+      },
+      "credentials": {
+        "googleGeminiApi": {
+          "id": "GEMINI_CREDENTIAL_ID",
+          "name": "Google Gemini API — AKVORIX"
+        }
+      }
+    },
+
+    {
+      "id": "node-08-agent",
+      "name": "LangChain AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [1780, 300],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.agent_prompt }}",
+        "options": {
+          "systemMessage": "You are the AKVORIX email support assistant. Write professional, warm, concise email reply paragraphs in plain text only. Never invent pricing, project timelines, or technical promises. Never claim work has been completed. Keep the tone friendly and helpful. Output ONLY the reply paragraph — no subject line, no greeting header, no signature, no extra explanation."
+        }
+      }
+    },
+
+    {
+      "id": "node-09",
+      "name": "Build Branded HTML Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2020, 300],
+      "parameters": {
+        "jsCode": "// Get the LLM-generated paragraph from the agent\nconst agentOutput = ($input.first().json.output || '').trim();\n\n// Get all customer/email data from the input (passed through Set nodes)\nconst d = $input.first().json;\nconst name = d.sender_name || 'Valued Customer';\nconst isExisting = d.user_type === 'existing';\n\n// Badge configuration\nconst badgeText = isExisting ? '&#x1F501; Returning Customer' : '&#x1F44B; New Customer';\nconst badgeBg = isExisting ? '#059669' : '#7C3AED';\n\n// Timestamp\nconst now = new Date();\nconst receivedIST = now.toLocaleString('en-IN', {\n  timeZone: 'Asia/Kolkata',\n  weekday: 'long',\n  year: 'numeric',\n  month: 'long',\n  day: 'numeric',\n  hour: '2-digit',\n  minute: '2-digit'\n});\n\n// Generate inquiry ID\nconst inquiryId = 'INQ-' + now.toISOString().slice(0,10).replace(/-/g,'') +\n  '-' + Math.random().toString(36).substring(2,7).toUpperCase();\n\n// Build the full branded HTML email\nconst html = `<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>AKVORIX Support</title>\n</head>\n<body style=\"margin:0;padding:0;background-color:#f0edf8;font-family:'Segoe UI',Helvetica,Arial,sans-serif;\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background-color:#f0edf8;padding:40px 0;\">\n  <tr>\n    <td align=\"center\">\n      <table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 8px 32px rgba(124,58,237,0.12);\">\n\n        <!-- ===== HEADER ===== -->\n        <tr>\n          <td style=\"background:linear-gradient(135deg,#7C3AED 0%,#4338CA 100%);padding:40px 48px 32px;text-align:center;\">\n            <div style=\"margin-bottom:16px;\">\n              <!-- Logo / Wordmark -->\n              <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" align=\"center\">\n                <tr>\n                  <td style=\"background:rgba(255,255,255,0.15);border-radius:12px;padding:12px 24px;\">\n                    <span style=\"color:#ffffff;font-size:28px;font-weight:900;letter-spacing:4px;text-transform:uppercase;font-family:'Segoe UI',sans-serif;\">AKVORIX</span>\n                  </td>\n                </tr>\n              </table>\n            </div>\n            <p style=\"color:rgba(255,255,255,0.78);font-size:12px;letter-spacing:2.5px;text-transform:uppercase;margin:0 0 16px;\">AI Automation &amp; Technology Solutions</p>\n            <span style=\"display:inline-block;background:${badgeBg};color:#ffffff;font-size:12px;font-weight:700;padding:5px 16px;border-radius:20px;letter-spacing:0.5px;\">${badgeText}</span>\n          </td>\n        </tr>\n\n        <!-- ===== GREETING + LLM BODY ===== -->\n        <tr>\n          <td style=\"padding:40px 48px 24px;\">\n            <p style=\"color:#1f2937;font-size:16px;line-height:1.8;margin:0;\">${agentOutput}</p>\n          </td>\n        </tr>\n\n        <!-- ===== 24-HR COMMITMENT BOX ===== -->\n        <tr>\n          <td style=\"padding:0 48px 32px;\">\n            <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">\n              <tr>\n                <td style=\"background:linear-gradient(135deg,#faf5ff,#ede9fe);border-left:5px solid #7C3AED;border-radius:0 12px 12px 0;padding:20px 24px;\">\n                  <p style=\"color:#5B21B6;font-size:15px;font-weight:700;margin:0 0 8px;\">&#x23F1;&#xFE0F;&nbsp; Our Commitment to You</p>\n                  <p style=\"color:#374151;font-size:14px;line-height:1.7;margin:0;\">Thank you for reaching out to AKVORIX. Our team will reach out to you shortly, within <strong style=\"color:#7C3AED;\">24 hours</strong>.</p>\n                  <p style=\"color:#9ca3af;font-size:12px;margin:10px 0 0;\">&#x1F4C5;&nbsp; Received: ${receivedIST} IST &nbsp;|&nbsp; Ref: ${inquiryId}</p>\n                </td>\n              </tr>\n            </table>\n          </td>\n        </tr>\n\n        <!-- ===== SERVICES GRID ===== -->\n        <tr>\n          <td style=\"padding:0 48px 36px;\">\n            <p style=\"color:#9ca3af;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.5px;margin:0 0 16px;\">What we build</p>\n            <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">\n              <tr>\n                <td width=\"30%\" style=\"text-align:center;background:#faf5ff;border-radius:10px;padding:16px 8px;\">\n                  <div style=\"font-size:26px;\">&#x1F916;</div>\n                  <div style=\"color:#7C3AED;font-size:11px;font-weight:700;margin-top:6px;\">AI Automation</div>\n                </td>\n                <td width=\"5%\"></td>\n                <td width=\"30%\" style=\"text-align:center;background:#faf5ff;border-radius:10px;padding:16px 8px;\">\n                  <div style=\"font-size:26px;\">&#x26A1;</div>\n                  <div style=\"color:#7C3AED;font-size:11px;font-weight:700;margin-top:6px;\">Workflow Automation</div>\n                </td>\n                <td width=\"5%\"></td>\n                <td width=\"30%\" style=\"text-align:center;background:#faf5ff;border-radius:10px;padding:16px 8px;\">\n                  <div style=\"font-size:26px;\">&#x1F310;</div>\n                  <div style=\"color:#7C3AED;font-size:11px;font-weight:700;margin-top:6px;\">Web Development</div>\n                </td>\n              </tr>\n              <tr><td colspan=\"5\" style=\"height:10px;\"></td></tr>\n              <tr>\n                <td width=\"30%\" style=\"text-align:center;background:#faf5ff;border-radius:10px;padding:16px 8px;\">\n                  <div style=\"font-size:26px;\">&#x1F9E0;</div>\n                  <div style=\"color:#7C3AED;font-size:11px;font-weight:700;margin-top:6px;\">AI Agent Dev</div>\n                </td>\n                <td width=\"5%\"></td>\n                <td width=\"30%\" style=\"text-align:center;background:#faf5ff;border-radius:10px;padding:16px 8px;\">\n                  <div style=\"font-size:26px;\">&#x1F517;</div>\n                  <div style=\"color:#7C3AED;font-size:11px;font-weight:700;margin-top:6px;\">API Integration</div>\n                </td>\n                <td width=\"5%\"></td>\n                <td width=\"30%\" style=\"text-align:center;background:#faf5ff;border-radius:10px;padding:16px 8px;\">\n                  <div style=\"font-size:26px;\">&#x1F4C8;</div>\n                  <div style=\"color:#7C3AED;font-size:11px;font-weight:700;margin-top:6px;\">Business Process</div>\n                </td>\n              </tr>\n            </table>\n          </td>\n        </tr>\n\n        <!-- ===== CTA BUTTON ===== -->\n        <tr>\n          <td style=\"padding:0 48px 36px;text-align:center;\">\n            <a href=\"https://www.akvorix.com/contact\" style=\"display:inline-block;background:linear-gradient(135deg,#7C3AED,#4338CA);color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;padding:14px 32px;border-radius:8px;letter-spacing:0.5px;\">&#x1F4AC;&nbsp; Visit Our Website</a>\n          </td>\n        </tr>\n\n        <!-- ===== FOOTER ===== -->\n        <tr>\n          <td style=\"background:#1a0d2e;border-radius:0 0 16px 16px;padding:28px 48px;text-align:center;\">\n            <p style=\"color:#a78bfa;font-size:14px;font-weight:800;letter-spacing:2px;text-transform:uppercase;margin:0 0 8px;\">AKVORIX</p>\n            <p style=\"margin:0 0 6px;\">\n              <a href=\"mailto:support@akvorix.com\" style=\"color:#818cf8;font-size:13px;text-decoration:none;\">support@akvorix.com</a>\n              <span style=\"color:#4b5563;\">&nbsp;|&nbsp;</span>\n              <a href=\"https://www.akvorix.com\" style=\"color:#818cf8;font-size:13px;text-decoration:none;\">www.akvorix.com</a>\n            </p>\n            <p style=\"color:#6b7280;font-size:12px;margin:8px 0 0;\">Support Hours: Monday – Saturday &nbsp;&#183;&nbsp; 9:00 AM – 6:00 PM IST</p>\n            <div style=\"border-top:1px solid #2d1b4e;margin-top:16px;padding-top:14px;\">\n              <p style=\"color:#4b5563;font-size:11px;line-height:1.6;margin:0;\">This is an automated acknowledgement from AKVORIX Customer Support.<br>A human team member will personally follow up within 24 hours.</p>\n            </div>\n          </td>\n        </tr>\n\n      </table>\n    </td>\n  </tr>\n</table>\n</body>\n</html>`;\n\nreturn [{\n  json: {\n    // Pass all upstream fields through\n    ...d,\n    // Add computed fields\n    inquiry_id: inquiryId,\n    reply_html: html,\n    reply_subject: 'Re: ' + (d.subject || 'Your Inquiry') + ' — AKVORIX Support'\n  }\n}];"
+      }
+    },
+
+    {
+      "id": "node-10",
+      "name": "Send Gmail Reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [2260, 300],
+      "continueOnFail": true,
+      "parameters": {
+        "operation": "reply",
+        "messageId": "={{ $json.message_id }}",
+        "threadId": "={{ $json.thread_id }}",
+        "subject": "={{ $json.reply_subject }}",
+        "emailType": "html",
+        "message": "={{ $json.reply_html }}",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GMAIL_CREDENTIAL_ID",
+          "name": "Gmail OAuth2 — AKVORIX Support"
+        }
+      }
+    },
+
+    {
+      "id": "node-11",
+      "name": "IF New Customer",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2500, 300],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false },
+          "conditions": [
+            {
+              "id": "s1",
+              "leftValue": "={{ $('Build Branded HTML Email').item.json.user_type }}",
+              "rightValue": "new",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      }
+    },
+
+    {
+      "id": "node-12a",
+      "name": "Create New Customer in Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [2740, 180],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEETS_ID_HERE"
+        },
+        "sheetName": {
+          "mode": "name",
+          "value": "Customers"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "customer_id": "={{ $('Build Branded HTML Email').item.json.customer_id }}",
+            "customer_name": "={{ $('Build Branded HTML Email').item.json.sender_name }}",
+            "email": "={{ $('Build Branded HTML Email').item.json.sender_email }}",
+            "first_contact_at": "={{ $('Build Branded HTML Email').item.json.received_at }}",
+            "last_contact_at": "={{ new Date().toISOString() }}",
+            "total_inquiries": "1",
+            "total_replies": "={{ $('Send Gmail Reply').item.json.id ? '1' : '0' }}",
+            "status": "Active"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GSHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 — AKVORIX"
+        }
+      }
+    },
+
+    {
+      "id": "node-12b",
+      "name": "Update Existing Customer in Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [2740, 420],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEETS_ID_HERE"
+        },
+        "sheetName": {
+          "mode": "name",
+          "value": "Customers"
+        },
+        "where": {
+          "values": [
+            {
+              "column": "email",
+              "condition": "eq",
+              "value": "={{ $('Build Branded HTML Email').item.json.sender_email }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "last_contact_at": "={{ new Date().toISOString() }}",
+            "total_inquiries": "={{ $('Build Branded HTML Email').item.json.total_inquiries }}",
+            "total_replies": "={{ Number($('Build Branded HTML Email').item.json.total_replies) + ($('Send Gmail Reply').item.json.id ? 1 : 0) }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GSHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 — AKVORIX"
+        }
+      }
+    },
+
+    {
+      "id": "node-13",
+      "name": "Log to Email History",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [2980, 300],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEETS_ID_HERE"
+        },
+        "sheetName": {
+          "mode": "name",
+          "value": "Email_History"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "inquiry_id": "={{ $('Build Branded HTML Email').item.json.inquiry_id }}",
+            "customer_id": "={{ $('Build Branded HTML Email').item.json.customer_id }}",
+            "message_id": "={{ $('Build Branded HTML Email').item.json.message_id }}",
+            "thread_id": "={{ $('Build Branded HTML Email').item.json.thread_id }}",
+            "sender_email": "={{ $('Build Branded HTML Email').item.json.sender_email }}",
+            "sender_name": "={{ $('Build Branded HTML Email').item.json.sender_name }}",
+            "subject": "={{ $('Build Branded HTML Email').item.json.subject }}",
+            "original_message": "={{ $('Build Branded HTML Email').item.json.body }}",
+            "user_type": "={{ $('Build Branded HTML Email').item.json.user_type }}",
+            "reply_subject": "={{ $('Build Branded HTML Email').item.json.reply_subject }}",
+            "received_at": "={{ $('Build Branded HTML Email').item.json.received_at }}",
+            "replied_at": "={{ new Date().toISOString() }}",
+            "status": "={{ $('Send Gmail Reply').item.json.id ? 'Sent' : 'Failed' }}",
+            "gmail_reply_id": "={{ $('Send Gmail Reply').item.json.id || '' }}",
+            "error_message": "={{ $('Send Gmail Reply').item.json.error || '' }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GSHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 — AKVORIX"
+        }
+      }
+    }
+  ],
+
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [{ "node": "Extract Email Data", "type": "main", "index": 0 }]
+      ]
+    },
+    "Extract Email Data": {
+      "main": [
+        [{ "node": "Validate Sender", "type": "main", "index": 0 }]
+      ]
+    },
+    "Validate Sender": {
+      "main": [
+        [{ "node": "Lookup Email in Google Sheets", "type": "main", "index": 0 }],
+        [{ "node": "Stop Invalid Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Lookup Email in Google Sheets": {
+      "main": [
+        [{ "node": "Determine New or Existing", "type": "main", "index": 0 }]
+      ]
+    },
+    "Determine New or Existing": {
+      "main": [
+        [{ "node": "IF Existing or New Customer", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF Existing or New Customer": {
+      "main": [
+        [{ "node": "Set Returning Customer Context", "type": "main", "index": 0 }],
+        [{ "node": "Set New Customer Context", "type": "main", "index": 0 }]
+      ]
+    },
+    "Set Returning Customer Context": {
+      "main": [
+        [{ "node": "LangChain AI Agent", "type": "main", "index": 0 }]
+      ]
+    },
+    "Set New Customer Context": {
+      "main": [
+        [{ "node": "LangChain AI Agent", "type": "main", "index": 0 }]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [{ "node": "LangChain AI Agent", "type": "ai_languageModel", "index": 0 }]
+      ]
+    },
+    "LangChain AI Agent": {
+      "main": [
+        [{ "node": "Build Branded HTML Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Branded HTML Email": {
+      "main": [
+        [{ "node": "Send Gmail Reply", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send Gmail Reply": {
+      "main": [
+        [{ "node": "IF New Customer", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF New Customer": {
+      "main": [
+        [{ "node": "Create New Customer in Sheets", "type": "main", "index": 0 }],
+        [{ "node": "Update Existing Customer in Sheets", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create New Customer in Sheets": {
+      "main": [
+        [{ "node": "Log to Email History", "type": "main", "index": 0 }]
+      ]
+    },
+    "Update Existing Customer in Sheets": {
+      "main": [
+        [{ "node": "Log to Email History", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "versionId": "3.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "pinData": {}
+}

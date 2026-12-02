@@ -1,0 +1,1027 @@
+{
+  "name": "AKVORIX — Simple Intent Email Support (with Visitor Behavior)",
+  "active": false,
+  "nodes": [
+    {
+      "id": "n01-gmail-trigger",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1,
+      "position": [100, 300],
+      "parameters": {
+        "pollTimes": {
+          "item": [{ "mode": "everyMinute" }]
+        },
+        "filters": {
+          "readStatus": "unread",
+          "labelIds": ["INBOX"]
+        },
+        "options": {
+          "downloadAttachments": false,
+          "returnOnlyBodyText": true
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GMAIL_CREDENTIAL_ID",
+          "name": "Gmail OAuth2 — AKVORIX Support"
+        }
+      }
+    },
+    {
+      "id": "n02-extract-email",
+      "name": "Extract Email",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [340, 300],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1",
+              "name": "message_id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "e2",
+              "name": "thread_id",
+              "value": "={{ $json.threadId || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "e3",
+              "name": "sender_name",
+              "value": "={{ $json.from.includes('<') ? $json.from.split('<')[0].trim().replace(/\"/g, '') : $json.from.split('@')[0] }}",
+              "type": "string"
+            },
+            {
+              "id": "e4",
+              "name": "sender_email",
+              "value": "={{ ($json.from.match(/<(.+?)>/) ? $json.from.match(/<(.+?)>/)[1] : $json.from).trim().toLowerCase() }}",
+              "type": "string"
+            },
+            {
+              "id": "e5",
+              "name": "subject",
+              "value": "={{ $json.subject || '(No Subject)' }}",
+              "type": "string"
+            },
+            {
+              "id": "e6",
+              "name": "body",
+              "value": "={{ ($json.text || $json.snippet || '').substring(0, 5000) }}",
+              "type": "string"
+            },
+            {
+              "id": "e7",
+              "name": "received_at",
+              "value": "={{ $json.date || new Date().toISOString() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n03-validate-email",
+      "name": "Validate Email",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [580, 300],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "combinator": "and"
+          },
+          "conditions": [
+            {
+              "id": "v1",
+              "leftValue": "={{ $json.sender_email }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            },
+            {
+              "id": "v2",
+              "leftValue": "={{ $json.sender_email }}",
+              "rightValue": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+              "operator": { "type": "string", "operation": "regex" }
+            },
+            {
+              "id": "v3",
+              "leftValue": "={{ $json.body }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            },
+            {
+              "id": "v4",
+              "leftValue": "={{ $json.sender_email }}",
+              "rightValue": "support@akvorix.com",
+              "operator": { "type": "string", "operation": "notEquals" }
+            },
+            {
+              "id": "v5",
+              "leftValue": "={{ $json.message_id }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "n03b-log-invalid",
+      "name": "Log Invalid Email",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [580, 540],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "i1",
+              "name": "validation_error",
+              "value": "Invalid email — missing required fields or self-sent.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n04-duplicate-check",
+      "name": "Check Duplicate",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [820, 300],
+      "parameters": {
+        "operation": "getAll",
+        "documentId": {
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEETS_ID_HERE"
+        },
+        "sheetName": {
+          "mode": "name",
+          "value": "Email_History"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "message_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.message_id }}"
+            }
+          ]
+        },
+        "options": {
+          "returnAllMatches": true
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GSHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 — AKVORIX"
+        }
+      }
+    },
+    {
+      "id": "n05-is-duplicate",
+      "name": "Is Duplicate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1060, 300],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false },
+          "conditions": [
+            {
+              "id": "d1",
+              "leftValue": "={{ $input.all().length }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "equals" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "n06-lookup-customer",
+      "name": "Lookup Customer",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1300, 300],
+      "parameters": {
+        "operation": "getAll",
+        "documentId": {
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEETS_ID_HERE"
+        },
+        "sheetName": {
+          "mode": "name",
+          "value": "Customers"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "email",
+              "condition": "eq",
+              "keyValue": "={{ $('Extract Email').item.json.sender_email }}"
+            }
+          ]
+        },
+        "options": {
+          "returnAllMatches": false
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GSHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 — AKVORIX"
+        }
+      }
+    },
+    {
+      "id": "n07-new-or-existing",
+      "name": "New or Existing?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1540, 300],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $input.all().length }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "equals" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "n08a-new-customer-profile",
+      "name": "Build New Customer Profile",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [1780, 160],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "nc1",
+              "name": "customer_id",
+              "value": "={{ 'CUS-' + $now.format('yyyyMMdd') + '-' + Math.random().toString(36).substring(2,7).toUpperCase() }}",
+              "type": "string"
+            },
+            {
+              "id": "nc2",
+              "name": "customer_name",
+              "value": "={{ $('Extract Email').item.json.sender_name || 'Valued Customer' }}",
+              "type": "string"
+            },
+            {
+              "id": "nc3",
+              "name": "email",
+              "value": "={{ $('Extract Email').item.json.sender_email }}",
+              "type": "string"
+            },
+            {
+              "id": "nc4",
+              "name": "first_contact_at",
+              "value": "={{ $('Extract Email').item.json.received_at }}",
+              "type": "string"
+            },
+            {
+              "id": "nc5",
+              "name": "last_contact_at",
+              "value": "={{ $('Extract Email').item.json.received_at }}",
+              "type": "string"
+            },
+            {
+              "id": "nc6",
+              "name": "total_inquiries",
+              "value": 1,
+              "type": "number"
+            },
+            {
+              "id": "nc7",
+              "name": "total_replies",
+              "value": 0,
+              "type": "number"
+            },
+            {
+              "id": "nc8",
+              "name": "status",
+              "value": "Active",
+              "type": "string"
+            },
+            {
+              "id": "nc9",
+              "name": "is_new_customer",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n08b-existing-customer-data",
+      "name": "Load Existing Customer Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [1780, 460],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ec1",
+              "name": "customer_id",
+              "value": "={{ $json.customer_id }}",
+              "type": "string"
+            },
+            {
+              "id": "ec2",
+              "name": "customer_name",
+              "value": "={{ $json.customer_name || $('Extract Email').item.json.sender_name || 'Valued Customer' }}",
+              "type": "string"
+            },
+            {
+              "id": "ec3",
+              "name": "email",
+              "value": "={{ $json.email }}",
+              "type": "string"
+            },
+            {
+              "id": "ec4",
+              "name": "first_contact_at",
+              "value": "={{ $json.first_contact_at }}",
+              "type": "string"
+            },
+            {
+              "id": "ec5",
+              "name": "last_contact_at",
+              "value": "={{ $json.last_contact_at }}",
+              "type": "string"
+            },
+            {
+              "id": "ec6",
+              "name": "total_inquiries",
+              "value": "={{ Number($json.total_inquiries || 0) + 1 }}",
+              "type": "number"
+            },
+            {
+              "id": "ec7",
+              "name": "total_replies",
+              "value": "={{ Number($json.total_replies || 0) }}",
+              "type": "number"
+            },
+            {
+              "id": "ec8",
+              "name": "status",
+              "value": "={{ $json.status || 'Active' }}",
+              "type": "string"
+            },
+            {
+              "id": "ec9",
+              "name": "is_new_customer",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n08c-lookup-visitor-behavior",
+      "name": "Lookup Visitor Behavior",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [2000, 300],
+      "continueOnFail": true,
+      "parameters": {
+        "operation": "getAll",
+        "documentId": {
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEETS_ID_HERE"
+        },
+        "sheetName": {
+          "mode": "name",
+          "value": "Visitor_Behavior"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "email",
+              "condition": "eq",
+              "keyValue": "={{ $('Extract Email').item.json.sender_email }}"
+            }
+          ]
+        },
+        "options": {
+          "returnAllMatches": false
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GSHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 — AKVORIX"
+        }
+      }
+    },
+    {
+      "id": "n09-merge-payload",
+      "name": "Merge Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2240, 300],
+      "parameters": {
+        "jsCode": "// Pull email data from the Extract Email node\nconst email = $('Extract Email').item.json;\n\n// Pull customer profile — one of the two branches will have run\nlet customerProfile = {};\ntry {\n  customerProfile = $('Build New Customer Profile').item.json;\n} catch(e) {\n  try {\n    customerProfile = $('Load Existing Customer Data').item.json;\n  } catch(e2) {\n    customerProfile = {\n      customer_id: 'CUS-FALLBACK-' + Date.now(),\n      customer_name: email.sender_name || 'Valued Customer',\n      email: email.sender_email,\n      is_new_customer: true,\n      total_inquiries: 1,\n      total_replies: 0,\n      status: 'Active'\n    };\n  }\n}\n\n// Pull visitor behavior from Google Sheets (if matched by sender_email)\nlet visitorBehavior = {};\nlet hasBehaviorData = false;\ntry {\n  const vbRows = $('Lookup Visitor Behavior').all();\n  if (vbRows && vbRows.length > 0 && vbRows[0].json && vbRows[0].json.visitor_id) {\n    visitorBehavior = vbRows[0].json;\n    hasBehaviorData = true;\n  }\n} catch(e) {}\n\nconst behaviorSummary = hasBehaviorData\n  ? (visitorBehavior.behavior_summary || `Interests: ${visitorBehavior.inferred_interests || 'General'} | Time on site: ${visitorBehavior.total_time_seconds || 0}s | Pages: ${visitorBehavior.pages_visited || 'N/A'}`)\n  : 'No website visitor behavior recorded for this email yet.';\n\n// Generate a unique inquiry ID\nconst inquiryId = 'INQ-' + new Date().toISOString().slice(0,10).replace(/-/g,'') + '-' +\n  Math.random().toString(36).substring(2,7).toUpperCase();\n\nreturn [{\n  json: {\n    inquiry_id: inquiryId,\n    customer_id: customerProfile.customer_id,\n    customer_name: customerProfile.customer_name,\n    is_new_customer: customerProfile.is_new_customer,\n    total_inquiries: customerProfile.total_inquiries,\n    total_replies: customerProfile.total_replies,\n    sender_name: email.sender_name,\n    sender_email: email.sender_email,\n    message_id: email.message_id,\n    thread_id: email.thread_id,\n    subject: email.subject,\n    body: email.body,\n    received_at: email.received_at,\n    has_visitor_behavior: hasBehaviorData,\n    visitor_id: visitorBehavior.visitor_id || '',\n    inferred_interests: visitorBehavior.inferred_interests || '',\n    visitor_behavior_summary: behaviorSummary\n  }\n}];"
+      }
+    },
+    {
+      "id": "n10-gemini-llm",
+      "name": "Gemini LLM — Intent and Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2480, 300],
+      "continueOnFail": true,
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ \"contents\": [{ \"parts\": [{ \"text\": \"You are the AKVORIX email support assistant. Your job has two parts:\\n1. Identify the INTENT of the email (one sentence), taking into account both the email message AND any recorded website visitor behavior.\\n2. Write a personalized professional reply that:\\n   - Addresses the sender by name.\\n   - Is tailored to NEW customers vs EXISTING customers.\\n   - Subtly and naturally aligns with their website interests if visitor behavior is available (NEVER say 'we tracked you' or mention cookies/tracking).\\n   - Always includes this exact sentence: 'Within 24 hours the support team will reach out to you.'\\n   - Signs off as 'The AKVORIX Team'.\\n   - Does NOT invent pricing or timelines beyond the 24-hour promise.\\n\\nReturn ONLY valid JSON in this format (no markdown, no extra text):\\n{\\\"intent\\\": \\\"one-sentence description of what the customer wants\\\",\\\"reply_subject\\\": \\\"Re: subject line\\\",\\\"reply_body\\\": \\\"full email body text\\\"}\\n\\n--- EMAIL DATA ---\\nSender Name: \" + ($json.sender_name || 'Valued Customer') + \"\\nSender Email: \" + $json.sender_email + \"\\nCustomer Type: \" + ($json.is_new_customer ? 'NEW CUSTOMER (first contact)' : 'EXISTING CUSTOMER (has contacted before — total inquiries: ' + $json.total_inquiries + ')') + \"\\nWebsite Visitor Behavior: \" + $json.visitor_behavior_summary + \"\\nSubject: \" + $json.subject + \"\\nMessage:\\n\" + $json.body }] }], \"generationConfig\": { \"temperature\": 0.7, \"maxOutputTokens\": 1024 } }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "GEMINI_CREDENTIAL_ID",
+          "name": "Google Gemini API — AKVORIX"
+        }
+      }
+    },
+    {
+      "id": "n11-parse-gemini",
+      "name": "Parse Gemini Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2720, 300],
+      "parameters": {
+        "jsCode": "// Carry forward all merged payload fields\nconst mergedData = $('Merge Payload').item.json;\n\n// Extract Gemini response text\nconst response = $input.first().json;\nlet raw = '';\n\ntry {\n  if (response.candidates && response.candidates[0]) {\n    raw = response.candidates[0].content.parts[0].text || '';\n  } else if (response.error) {\n    throw new Error(response.error.message || 'Gemini API error');\n  }\n} catch(e) {\n  // Gemini call itself failed — use safe fallback\n  return [{\n    json: {\n      ...mergedData,\n      intent: 'Unable to classify — manual review required',\n      reply_subject: 'Re: ' + mergedData.subject,\n      reply_body: 'Dear ' + (mergedData.sender_name || 'Valued Customer') + ',\\n\\nThank you for contacting AKVORIX. We have received your enquiry. Within 24 hours the support team will reach out to you.\\n\\nBest regards,\\nThe AKVORIX Team\\nsupport@akvorix.com',\n      gemini_error: e.message\n    }\n  }];\n}\n\n// Clean and parse JSON from Gemini text\nconst cleaned = raw.replace(/```json/gi, '').replace(/```/g, '').trim();\nconst start = cleaned.indexOf('{');\nconst end = cleaned.lastIndexOf('}');\nlet parsed = {};\n\ntry {\n  if (start >= 0 && end > start) {\n    parsed = JSON.parse(cleaned.substring(start, end + 1));\n  }\n} catch(e) {\n  parsed = {};\n}\n\n// Apply fallbacks for missing fields\nif (!parsed.intent) parsed.intent = 'General support enquiry';\nif (!parsed.reply_subject) parsed.reply_subject = 'Re: ' + mergedData.subject;\nif (!parsed.reply_body) {\n  parsed.reply_body = 'Dear ' + (mergedData.sender_name || 'Valued Customer') + ',\\n\\nThank you for reaching out to AKVORIX. We have received your message and understand your requirement. Within 24 hours the support team will reach out to you.\\n\\nBest regards,\\nThe AKVORIX Team\\nsupport@akvorix.com';\n}\n\n// Security: ensure the 24-hour promise is always present\nif (!parsed.reply_body.includes('24 hours')) {\n  parsed.reply_body += '\\n\\nWithin 24 hours the support team will reach out to you.';\n}\n\nreturn [{\n  json: {\n    ...mergedData,\n    intent: parsed.intent,\n    reply_subject: parsed.reply_subject,\n    reply_body: parsed.reply_body\n  }\n}];"
+      }
+    },
+    {
+      "id": "n12-safety-check",
+      "name": "Safety Check",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2960, 300],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "combinator": "and"
+          },
+          "conditions": [
+            {
+              "id": "s1",
+              "leftValue": "={{ $json.reply_subject }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            },
+            {
+              "id": "s2",
+              "leftValue": "={{ $json.reply_body }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            },
+            {
+              "id": "s3",
+              "leftValue": "={{ $json.sender_email }}",
+              "rightValue": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+              "operator": { "type": "string", "operation": "regex" }
+            },
+            {
+              "id": "s4",
+              "leftValue": "={{ $json.thread_id }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "n13-gmail-reply",
+      "name": "Gmail Reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [3200, 220],
+      "continueOnFail": true,
+      "parameters": {
+        "operation": "reply",
+        "messageId": "={{ $json.message_id }}",
+        "threadId": "={{ $json.thread_id }}",
+        "subject": "={{ $json.reply_subject }}",
+        "message": "={{ $json.reply_body }}",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GMAIL_CREDENTIAL_ID",
+          "name": "Gmail OAuth2 — AKVORIX Support"
+        }
+      }
+    },
+    {
+      "id": "n14-flag-human-review",
+      "name": "Flag for Human Review",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [3200, 460],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "hr1",
+              "name": "response_status",
+              "value": "Pending_Human_Review",
+              "type": "string"
+            },
+            {
+              "id": "hr2",
+              "name": "error_message",
+              "value": "Automated reply suppressed: safety validation failed.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n15-append-email-history",
+      "name": "Append Email History",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [3440, 220],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEETS_ID_HERE"
+        },
+        "sheetName": {
+          "mode": "name",
+          "value": "Email_History"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "inquiry_id": "={{ $('Merge Payload').item.json.inquiry_id }}",
+            "customer_id": "={{ $('Merge Payload').item.json.customer_id }}",
+            "message_id": "={{ $('Merge Payload').item.json.message_id }}",
+            "thread_id": "={{ $('Merge Payload').item.json.thread_id }}",
+            "sender_email": "={{ $('Merge Payload').item.json.sender_email }}",
+            "sender_name": "={{ $('Merge Payload').item.json.sender_name }}",
+            "subject": "={{ $('Merge Payload').item.json.subject }}",
+            "original_message": "={{ $('Merge Payload').item.json.body.substring(0, 5000) }}",
+            "ai_intent": "={{ $('Parse Gemini Response').item.json.intent }}",
+            "visitor_id": "={{ $('Merge Payload').item.json.visitor_id }}",
+            "visitor_behavior_summary": "={{ $('Merge Payload').item.json.visitor_behavior_summary }}",
+            "reply_subject": "={{ $('Parse Gemini Response').item.json.reply_subject }}",
+            "reply_body": "={{ $('Parse Gemini Response').item.json.reply_body }}",
+            "received_at": "={{ $('Merge Payload').item.json.received_at }}",
+            "replied_at": "={{ new Date().toISOString() }}",
+            "status": "={{ $json.id ? 'Sent' : 'Failed' }}",
+            "gmail_reply_message_id": "={{ $json.id || '' }}",
+            "error_message": "={{ $json.error || '' }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GSHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 — AKVORIX"
+        }
+      }
+    },
+    {
+      "id": "n16a-new-customer-if",
+      "name": "Is New Customer?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [3680, 220],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false },
+          "conditions": [
+            {
+              "id": "nc1",
+              "leftValue": "={{ $('Merge Payload').item.json.is_new_customer }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "n16b-create-customer",
+      "name": "Create Customer in Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [3920, 100],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEETS_ID_HERE"
+        },
+        "sheetName": {
+          "mode": "name",
+          "value": "Customers"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "customer_id": "={{ $('Merge Payload').item.json.customer_id }}",
+            "customer_name": "={{ $('Merge Payload').item.json.sender_name || 'Valued Customer' }}",
+            "email": "={{ $('Merge Payload').item.json.sender_email }}",
+            "first_contact_at": "={{ $('Merge Payload').item.json.received_at }}",
+            "last_contact_at": "={{ new Date().toISOString() }}",
+            "total_inquiries": "={{ $('Merge Payload').item.json.total_inquiries }}",
+            "total_replies": "={{ $('Gmail Reply').item.json.id ? 1 : 0 }}",
+            "status": "Active"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GSHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 — AKVORIX"
+        }
+      }
+    },
+    {
+      "id": "n16c-update-customer",
+      "name": "Update Existing Customer",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [3920, 340],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEETS_ID_HERE"
+        },
+        "sheetName": {
+          "mode": "name",
+          "value": "Customers"
+        },
+        "where": {
+          "values": [
+            {
+              "column": "email",
+              "condition": "eq",
+              "value": "={{ $('Merge Payload').item.json.sender_email }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "last_contact_at": "={{ new Date().toISOString() }}",
+            "total_inquiries": "={{ $('Merge Payload').item.json.total_inquiries }}",
+            "total_replies": "={{ Number($('Merge Payload').item.json.total_replies) + ($('Gmail Reply').item.json.id ? 1 : 0) }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GSHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 — AKVORIX"
+        }
+      }
+    },
+    {
+      "id": "vb01-webhook",
+      "name": "Webhook — Visitor Behavior",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [100, 820],
+      "webhookId": "akvorix-visitor-behavior",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "akvorix/visitor-behavior",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "vb02-normalize",
+      "name": "Normalize Visitor Behavior",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [340, 820],
+      "parameters": {
+        "jsCode": "const payload = $input.first().json.body || $input.first().json;\nconst behavior = payload.behavior || {};\nconst email = String(payload.email || behavior.email || '').trim().toLowerCase();\nconst visitorId = String(payload.visitorId || behavior.visitorId || 'anonymous');\n\nif (!email) {\n  return [];\n}\n\nconst pages = Object.values(behavior.pages || {}).map(p => `${p.path} (${p.visitCount}x, ${p.totalDurationSeconds}s)`);\nconst clicks = (behavior.clicks || []).slice(-10).map(c => `${c.text} on ${c.page}`);\nconst interests = (behavior.inferredInterests || []);\nconst totalTime = Number(behavior.totalTimeOnSiteSeconds || 0);\nconst device = behavior.device || 'Unknown';\nconst referrer = behavior.referrer || 'Direct';\nconst lastActive = behavior.lastActive || new Date().toISOString();\n\nconst summary = [\n  `Interests: ${interests.length ? interests.join(', ') : 'General'}`,\n  `Time on site: ${totalTime}s`,\n  `Pages: ${pages.length ? pages.join('; ') : 'None'}`,\n  `Recent clicks: ${clicks.length ? clicks.join('; ') : 'None'}`,\n  `Device: ${device}, Referrer: ${referrer}`\n].join(' | ');\n\nreturn [{\n  json: {\n    visitor_id: visitorId,\n    email,\n    inferred_interests: interests.join(', '),\n    total_time_seconds: totalTime,\n    pages_visited: pages.join('; '),\n    recent_clicks: clicks.join('; '),\n    device,\n    referrer,\n    behavior_summary: summary.substring(0, 4000),\n    last_active: lastActive\n  }\n}];"
+      }
+    },
+    {
+      "id": "vb03-check-existing",
+      "name": "Check Existing Visitor Behavior",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [580, 820],
+      "parameters": {
+        "operation": "getAll",
+        "documentId": {
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEETS_ID_HERE"
+        },
+        "sheetName": {
+          "mode": "name",
+          "value": "Visitor_Behavior"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "email",
+              "condition": "eq",
+              "keyValue": "={{ $json.email }}"
+            }
+          ]
+        },
+        "options": {
+          "returnAllMatches": false
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GSHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 — AKVORIX"
+        }
+      }
+    },
+    {
+      "id": "vb04-if-exists",
+      "name": "IF Visitor Behavior Exists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [820, 820],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false },
+          "conditions": [
+            {
+              "id": "vb1",
+              "leftValue": "={{ $input.all().length }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "equals" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "vb05a-append",
+      "name": "Append Visitor Behavior",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1060, 720],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEETS_ID_HERE"
+        },
+        "sheetName": {
+          "mode": "name",
+          "value": "Visitor_Behavior"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "visitor_id": "={{ $('Normalize Visitor Behavior').item.json.visitor_id }}",
+            "email": "={{ $('Normalize Visitor Behavior').item.json.email }}",
+            "inferred_interests": "={{ $('Normalize Visitor Behavior').item.json.inferred_interests }}",
+            "total_time_seconds": "={{ $('Normalize Visitor Behavior').item.json.total_time_seconds }}",
+            "pages_visited": "={{ $('Normalize Visitor Behavior').item.json.pages_visited }}",
+            "recent_clicks": "={{ $('Normalize Visitor Behavior').item.json.recent_clicks }}",
+            "device": "={{ $('Normalize Visitor Behavior').item.json.device }}",
+            "referrer": "={{ $('Normalize Visitor Behavior').item.json.referrer }}",
+            "behavior_summary": "={{ $('Normalize Visitor Behavior').item.json.behavior_summary }}",
+            "last_active": "={{ $('Normalize Visitor Behavior').item.json.last_active }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GSHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 — AKVORIX"
+        }
+      }
+    },
+    {
+      "id": "vb05b-update",
+      "name": "Update Visitor Behavior",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1060, 920],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEETS_ID_HERE"
+        },
+        "sheetName": {
+          "mode": "name",
+          "value": "Visitor_Behavior"
+        },
+        "where": {
+          "values": [
+            {
+              "column": "email",
+              "condition": "eq",
+              "value": "={{ $('Normalize Visitor Behavior').item.json.email }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "visitor_id": "={{ $('Normalize Visitor Behavior').item.json.visitor_id }}",
+            "inferred_interests": "={{ $('Normalize Visitor Behavior').item.json.inferred_interests }}",
+            "total_time_seconds": "={{ $('Normalize Visitor Behavior').item.json.total_time_seconds }}",
+            "pages_visited": "={{ $('Normalize Visitor Behavior').item.json.pages_visited }}",
+            "recent_clicks": "={{ $('Normalize Visitor Behavior').item.json.recent_clicks }}",
+            "device": "={{ $('Normalize Visitor Behavior').item.json.device }}",
+            "referrer": "={{ $('Normalize Visitor Behavior').item.json.referrer }}",
+            "behavior_summary": "={{ $('Normalize Visitor Behavior').item.json.behavior_summary }}",
+            "last_active": "={{ $('Normalize Visitor Behavior').item.json.last_active }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GSHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 — AKVORIX"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [{ "node": "Extract Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Extract Email": {
+      "main": [
+        [{ "node": "Validate Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Validate Email": {
+      "main": [
+        [{ "node": "Check Duplicate", "type": "main", "index": 0 }],
+        [{ "node": "Log Invalid Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Check Duplicate": {
+      "main": [
+        [{ "node": "Is Duplicate?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Is Duplicate?": {
+      "main": [
+        [{ "node": "Lookup Customer", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Lookup Customer": {
+      "main": [
+        [{ "node": "New or Existing?", "type": "main", "index": 0 }]
+      ]
+    },
+    "New or Existing?": {
+      "main": [
+        [{ "node": "Build New Customer Profile", "type": "main", "index": 0 }],
+        [{ "node": "Load Existing Customer Data", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build New Customer Profile": {
+      "main": [
+        [{ "node": "Lookup Visitor Behavior", "type": "main", "index": 0 }]
+      ]
+    },
+    "Load Existing Customer Data": {
+      "main": [
+        [{ "node": "Lookup Visitor Behavior", "type": "main", "index": 0 }]
+      ]
+    },
+    "Lookup Visitor Behavior": {
+      "main": [
+        [{ "node": "Merge Payload", "type": "main", "index": 0 }]
+      ]
+    },
+    "Merge Payload": {
+      "main": [
+        [{ "node": "Gemini LLM — Intent and Reply", "type": "main", "index": 0 }]
+      ]
+    },
+    "Gemini LLM — Intent and Reply": {
+      "main": [
+        [{ "node": "Parse Gemini Response", "type": "main", "index": 0 }]
+      ]
+    },
+    "Parse Gemini Response": {
+      "main": [
+        [{ "node": "Safety Check", "type": "main", "index": 0 }]
+      ]
+    },
+    "Safety Check": {
+      "main": [
+        [{ "node": "Gmail Reply", "type": "main", "index": 0 }],
+        [{ "node": "Flag for Human Review", "type": "main", "index": 0 }]
+      ]
+    },
+    "Gmail Reply": {
+      "main": [
+        [{ "node": "Append Email History", "type": "main", "index": 0 }]
+      ]
+    },
+    "Flag for Human Review": {
+      "main": [
+        [{ "node": "Append Email History", "type": "main", "index": 0 }]
+      ]
+    },
+    "Append Email History": {
+      "main": [
+        [{ "node": "Is New Customer?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Is New Customer?": {
+      "main": [
+        [{ "node": "Create Customer in Sheets", "type": "main", "index": 0 }],
+        [{ "node": "Update Existing Customer", "type": "main", "index": 0 }]
+      ]
+    },
+    "Webhook — Visitor Behavior": {
+      "main": [
+        [{ "node": "Normalize Visitor Behavior", "type": "main", "index": 0 }]
+      ]
+    },
+    "Normalize Visitor Behavior": {
+      "main": [
+        [{ "node": "Check Existing Visitor Behavior", "type": "main", "index": 0 }]
+      ]
+    },
+    "Check Existing Visitor Behavior": {
+      "main": [
+        [{ "node": "IF Visitor Behavior Exists", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF Visitor Behavior Exists": {
+      "main": [
+        [{ "node": "Append Visitor Behavior", "type": "main", "index": 0 }],
+        [{ "node": "Update Visitor Behavior", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "versionId": "2.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "pinData": {}
+}

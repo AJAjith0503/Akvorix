@@ -1,0 +1,2 @@
+inquiry_id,customer_id,message_id,thread_id,sender_email,sender_name,subject,original_message,user_type,reply_subject,received_at,replied_at,status,gmail_reply_id,error_message
+INQ-20261120-EXAMPLE1,CUS-20261120-EXAMPLE1,193a4b5c6d7e8f,193a4b5c0000001,rahul@example.com,Rahul Kumar,AI Chatbot enquiry,"Hello AKVORIX, I want an AI agent for support.",new,Re: AI Chatbot enquiry — AKVORIX Support,2026-11-20T10:00:00.000Z,2026-11-20T10:00:05.000Z,Sent,193a4b5c9999999,

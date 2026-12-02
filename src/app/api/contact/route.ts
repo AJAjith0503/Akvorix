@@ -108,6 +108,25 @@ export async function POST(req: Request) {
           ${generateBehaviorHtml(behavior)}
         </div>
       `;
+
+      if (data.email && process.env.N8N_VISITOR_WEBHOOK_URL) {
+        try {
+          await fetch(process.env.N8N_VISITOR_WEBHOOK_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "contact_submission",
+              email: String(data.email).trim().toLowerCase(),
+              visitorId: behavior.visitorId || "anonymous",
+              behavior,
+              timestamp: new Date().toISOString(),
+            }),
+            signal: AbortSignal.timeout(5000),
+          });
+        } catch (webhookErr) {
+          console.error("Failed to forward contact behavior to n8n:", webhookErr);
+        }
+      }
     }
 
     const result = await resend.emails.send({

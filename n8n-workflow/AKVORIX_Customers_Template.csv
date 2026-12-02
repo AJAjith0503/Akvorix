@@ -1,0 +1,2 @@
+customer_id,customer_name,email,first_contact_at,last_contact_at,total_inquiries,total_replies,status
+CUS-20261120-EXAMPLE1,Rahul Kumar,rahul@example.com,2026-11-20T10:00:00.000Z,2026-11-20T10:00:00.000Z,1,1,Active

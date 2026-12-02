@@ -6,6 +6,30 @@ import { VisitorBehavior, generateBehaviorHtml } from "@/lib/visitorTracker";
 
 const statsFilePath = path.join(process.cwd(), "src", "data", "visitorStats.json");
 
+async function forwardToN8nVisitorWebhook(payload: {
+  action: string;
+  email: string;
+  visitorId?: string;
+  behavior?: VisitorBehavior;
+}) {
+  const webhookUrl = process.env.N8N_VISITOR_WEBHOOK_URL;
+  if (!webhookUrl) return;
+
+  try {
+    await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...payload,
+        timestamp: new Date().toISOString(),
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch (err) {
+    console.error("Failed to forward visitor behavior to n8n:", err);
+  }
+}
+
 interface VisitorData {
   totalVisits: number;
   uniqueVisitors: number;
@@ -48,8 +72,30 @@ async function saveStats(stats: VisitorData) {
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   const stats = await getStats();
+  const { searchParams } = new URL(req.url);
+  const emailParam = searchParams.get("email")?.trim().toLowerCase();
+
+  if (emailParam) {
+    const matchedEntry = stats.capturedEmails.find(
+      (entry) => entry.email.toLowerCase() === emailParam
+    );
+    const matchedJourney =
+      (matchedEntry?.visitorId && stats.visitorJourneys?.[matchedEntry.visitorId]) ||
+      Object.values(stats.visitorJourneys || {}).find(
+        (j) => j.email?.toLowerCase() === emailParam
+      );
+
+    return NextResponse.json({
+      success: true,
+      found: Boolean(matchedEntry || matchedJourney),
+      email: emailParam,
+      visitorId: matchedEntry?.visitorId || matchedJourney?.visitorId || null,
+      behavior: matchedJourney || null,
+    });
+  }
+
   return NextResponse.json({
     success: true,
     totalVisits: stats.totalVisits,
@@ -80,6 +126,16 @@ export async function POST(req: Request) {
       }
 
       await saveStats(stats);
+
+      if (behavior.email) {
+        await forwardToN8nVisitorWebhook({
+          action: "sync_behavior",
+          email: String(behavior.email).trim().toLowerCase(),
+          visitorId: behavior.visitorId,
+          behavior,
+        });
+      }
+
       return NextResponse.json({ success: true, message: "Behavior synced" });
     }
 
@@ -107,6 +163,13 @@ export async function POST(req: Request) {
         }
 
         await saveStats(stats);
+
+        await forwardToN8nVisitorWebhook({
+          action: "capture_email",
+          email: cleanEmail,
+          visitorId: visitorId || "anonymous",
+          behavior: currentBehavior,
+        });
 
         // Generate behavior HTML report
         const behaviorReportHtml = generateBehaviorHtml(currentBehavior);
