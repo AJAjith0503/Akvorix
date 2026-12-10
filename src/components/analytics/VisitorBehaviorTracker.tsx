@@ -3,80 +3,160 @@
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import {
+  initDeviceAndAttribution,
   recordPageView,
   recordPageDuration,
+  recordScrollDepth,
   recordButtonClick,
+  
+  recordCopyEvent,
+  recordFormInteraction,
   syncBehaviorWithServer,
+  sendAutoSessionDossier,
 } from "@/lib/visitorTracker";
 
 export function VisitorBehaviorTracker() {
   const pathname = usePathname();
   const pageEntryTimeRef = useRef<number>(Date.now());
-  const currentPathRef = useRef<string>(pathname);
+  const currentPathRef = useRef<string>("");
+  const touchedInputsRef = useRef<WeakSet<HTMLElement>>(new WeakSet());
 
-  // 1. Track route changes & dwell time per page
+  // 1. Initialize device details, UTM attribution & session count on mount
   useEffect(() => {
+    initDeviceAndAttribution();
+  }, []);
+
+  // 2. Track route changes & dwell time per page
+  useEffect(() => {
+    const search = typeof window !== "undefined" ? window.location.search : "";
+    const fullPath = `${pathname}${search}`;
     const prevPath = currentPathRef.current;
     const now = Date.now();
 
-    // If navigated from a previous path, record duration on previous path
-    if (prevPath) {
-      const durationSeconds = Math.round((now - pageEntryTimeRef.current) / 1000);
-      recordPageDuration(prevPath, durationSeconds);
+    if (prevPath && prevPath !== fullPath) {
+      const durationSeconds = Math.round(
+        (now - pageEntryTimeRef.current) / 1000
+      );
+      if (durationSeconds > 0) {
+        recordPageDuration(prevPath, durationSeconds);
+      }
     }
 
-    // Update refs for new page
-    currentPathRef.current = pathname;
+    currentPathRef.current = fullPath;
     pageEntryTimeRef.current = now;
 
-    // Record visit on new page
-    recordPageView(pathname, typeof document !== "undefined" ? document.title : pathname);
+    recordPageView(
+      fullPath,
+      typeof document !== "undefined" ? document.title : fullPath
+    );
+    syncBehaviorWithServer();
   }, [pathname]);
 
-  // 2. Track window beforeunload & visibilitychange (flushes duration and syncs)
+  // 3. Track scroll depth, clicks, rage clicks, copy, form focus, idle & exit
   useEffect(() => {
-    const handleLeave = () => {
-      const durationSeconds = Math.round((Date.now() - pageEntryTimeRef.current) / 1000);
-      if (currentPathRef.current) {
-        recordPageDuration(currentPathRef.current, durationSeconds);
+    const IDLE_TIMEOUT_MS = 60000;
+    const ACTIVE_CHECKIN_MS = 15000;
+    let idleTimerId: number | null = null;
+    let activeCheckinTimerId: number | null = null;
+    let scrollRafId: number | null = null;
+
+    const flushDurationAndSync = ({
+      reason = "Visitor Session Exit",
+      useBeacon = false,
+      sendEmail = true,
+    }: {
+      reason?: string;
+      useBeacon?: boolean;
+      sendEmail?: boolean;
+    } = {}) => {
+      const now = Date.now();
+      const elapsedSeconds = Math.round(
+        (now - pageEntryTimeRef.current) / 1000
+      );
+      if (elapsedSeconds > 0 && currentPathRef.current) {
+        recordPageDuration(currentPathRef.current, elapsedSeconds);
+        pageEntryTimeRef.current = now;
       }
-      syncBehaviorWithServer();
+      syncBehaviorWithServer({ useBeacon });
+      if (sendEmail) {
+        sendAutoSessionDossier({ reason, useBeacon });
+      }
     };
+
+    const resetIdleTimer = () => {
+      if (idleTimerId !== null) {
+        window.clearTimeout(idleTimerId);
+      }
+      idleTimerId = window.setTimeout(() => {
+        if (document.visibilityState === "visible") {
+          flushDurationAndSync({
+            reason: "Visitor Idle Session Summary",
+            useBeacon: false,
+            sendEmail: true,
+          });
+        }
+      }, IDLE_TIMEOUT_MS);
+    };
+
+    resetIdleTimer();
+
+    // Send an initial anonymous dossier after 15s of active browsing (no login/email needed)
+    activeCheckinTimerId = window.setTimeout(() => {
+      if (document.visibilityState === "visible") {
+        flushDurationAndSync({
+          reason: "Anonymous Visitor Active Session",
+          useBeacon: false,
+          sendEmail: true,
+        });
+      }
+    }, ACTIVE_CHECKIN_MS);
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
-        handleLeave();
-      } else {
-        // Returned to tab, reset entry time
+        flushDurationAndSync({
+          reason: "Visitor Tab Hidden / Exit",
+          useBeacon: true,
+          sendEmail: true,
+        });
+      } else if (document.visibilityState === "visible") {
         pageEntryTimeRef.current = Date.now();
+        resetIdleTimer();
       }
     };
 
-    window.addEventListener("beforeunload", handleLeave);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      window.removeEventListener("beforeunload", handleLeave);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    const handlePageExit = () => {
+      flushDurationAndSync({
+        reason: "Visitor Page Unload",
+        useBeacon: true,
+        sendEmail: true,
+      });
     };
-  }, []);
 
-  // 3. Track button, link, and interactive element clicks
-  useEffect(() => {
     const handleClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
 
-      const clickable = target.closest("button, a, input[type='submit'], [role='button']");
-      if (!clickable) return;
+      const clickable = target.closest(
+        "button, a, input[type='submit'], [role='button']"
+      );
+      if (!clickable || !(clickable instanceof HTMLElement)) return;
 
-      const element = clickable as HTMLElement;
-      const text = (element.innerText || element.getAttribute("aria-label") || (element as HTMLInputElement).value || "").trim().substring(0, 80);
-      const targetUrl = element.getAttribute("href") || undefined;
-      const elementId = element.id || undefined;
-      const elementClass = element.className ? String(element.className).substring(0, 60) : undefined;
+      const text = (
+        clickable.innerText ||
+        clickable.getAttribute("aria-label") ||
+        (clickable as HTMLInputElement).value ||
+        ""
+      )
+        .trim()
+        .substring(0, 80);
 
-      // Filter out internal empty clicks
+      const targetUrl = clickable.getAttribute("href") || undefined;
+      const elementId = clickable.id || undefined;
+      const elementClass =
+        typeof clickable.className === "string" && clickable.className.trim()
+          ? clickable.className.trim().split(/\s+/).slice(0, 2).join(".")
+          : undefined;
+
       if (!text && !targetUrl && !elementId) return;
 
       recordButtonClick({
@@ -86,13 +166,78 @@ export function VisitorBehaviorTracker() {
         targetUrl,
         page: currentPathRef.current || window.location.pathname,
       });
+      resetIdleTimer();
     };
 
+    const handleScroll = () => {
+      resetIdleTimer();
+      if (scrollRafId !== null) return;
+      scrollRafId = window.requestAnimationFrame(() => {
+        scrollRafId = null;
+        const docHeight = document.documentElement.scrollHeight;
+        const winHeight = window.innerHeight;
+        if (docHeight <= 0) return;
+
+        const maxScrollable = Math.max(1, docHeight - winHeight);
+        const depth =
+          docHeight <= winHeight
+            ? 100
+            : (window.scrollY / maxScrollable) * 100;
+        recordScrollDepth(currentPathRef.current, depth);
+      });
+    };
+
+    const handleCopy = () => {
+      const selected = window.getSelection()?.toString() || "";
+      if (selected.trim()) {
+        recordCopyEvent(selected, currentPathRef.current);
+      }
+      resetIdleTimer();
+    };
+
+    const handleFocusIn = (e: FocusEvent) => {
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (target.matches("input, textarea, select")) {
+        if (!touchedInputsRef.current.has(target)) {
+          touchedInputsRef.current.add(target);
+          recordFormInteraction();
+        }
+      }
+      resetIdleTimer();
+    };
+
+    window.addEventListener("beforeunload", handlePageExit);
+    window.addEventListener("pagehide", handlePageExit);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("click", handleClick, { capture: true });
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("keydown", resetIdleTimer, { passive: true });
+    window.addEventListener("touchstart", resetIdleTimer, { passive: true });
+    document.addEventListener("copy", handleCopy);
+    document.addEventListener("focusin", handleFocusIn);
+
     return () => {
+      window.removeEventListener("beforeunload", handlePageExit);
+      window.removeEventListener("pagehide", handlePageExit);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("click", handleClick, { capture: true });
+      window.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("keydown", resetIdleTimer);
+      window.removeEventListener("touchstart", resetIdleTimer);
+      document.removeEventListener("copy", handleCopy);
+      document.removeEventListener("focusin", handleFocusIn);
+      if (idleTimerId !== null) {
+        window.clearTimeout(idleTimerId);
+      }
+      if (activeCheckinTimerId !== null) {
+        window.clearTimeout(activeCheckinTimerId);
+      }
+      if (scrollRafId !== null) {
+        window.cancelAnimationFrame(scrollRafId);
+      }
     };
   }, []);
 
-  return null; // Headless tracker component
+  return null;
 }

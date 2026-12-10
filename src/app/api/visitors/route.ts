@@ -2,9 +2,26 @@ import { NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
 import { resend, NOTIFICATION_EMAIL } from "@/lib/resend";
-import { VisitorBehavior, generateBehaviorHtml } from "@/lib/visitorTracker";
+import {
+  VisitorBehavior,
+  calculateLeadScore,
+  generateBehaviorHtml,
+} from "@/lib/visitorTracker";
 
-const statsFilePath = path.join(process.cwd(), "src", "data", "visitorStats.json");
+const statsFilePath = path.join(
+  process.cwd(),
+  "src",
+  "data",
+  "visitorStats.json"
+);
+
+function extractGeoFromHeaders(headers: Headers): string {
+  const country = (headers.get("x-vercel-ip-country") || "").trim();
+  const region = (headers.get("x-vercel-ip-country-region") || "").trim();
+  const city = (headers.get("x-vercel-ip-city") || "").trim();
+  const parts = [city, region, country].filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : "";
+}
 
 async function forwardToN8nVisitorWebhook(payload: {
   action: string;
@@ -66,7 +83,11 @@ async function getStats(): Promise<VisitorData> {
 async function saveStats(stats: VisitorData) {
   try {
     stats.lastUpdated = new Date().toISOString();
-    await fs.writeFile(statsFilePath, JSON.stringify(stats, null, 2), "utf-8");
+    await fs.writeFile(
+      statsFilePath,
+      JSON.stringify(stats, null, 2),
+      "utf-8"
+    );
   } catch (err) {
     console.error("Failed to save visitor stats:", err);
   }
@@ -82,7 +103,8 @@ export async function GET(req: Request) {
       (entry) => entry.email.toLowerCase() === emailParam
     );
     const matchedJourney =
-      (matchedEntry?.visitorId && stats.visitorJourneys?.[matchedEntry.visitorId]) ||
+      (matchedEntry?.visitorId &&
+        stats.visitorJourneys?.[matchedEntry.visitorId]) ||
       Object.values(stats.visitorJourneys || {}).find(
         (j) => j.email?.toLowerCase() === emailParam
       );
@@ -109,17 +131,15 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { action, visitorId, isFirstVisit, email, behavior } = body;
+    const { action, visitorId, isFirstVisit, email, behavior, reason } = body;
     const stats = await getStats();
 
     // 1. Sync Behavior Log (from background beacon or periodic sync)
     if (action === "sync_behavior" && behavior && behavior.visitorId) {
       if (!stats.visitorJourneys) stats.visitorJourneys = {};
-      
-      // Store/update journey in stats
+
       stats.visitorJourneys[behavior.visitorId] = behavior;
-      
-      // Cap stored journeys to 2,000 to keep file size healthy
+
       const keys = Object.keys(stats.visitorJourneys);
       if (keys.length > 2000) {
         delete stats.visitorJourneys[keys[0]];
@@ -139,65 +159,104 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, message: "Behavior synced" });
     }
 
-    // 2. Capture Email with Full Behavior Dossier
-    if (action === "capture_email" && email) {
-      const cleanEmail = String(email).trim().toLowerCase();
-      const currentBehavior: VisitorBehavior | undefined =
-        behavior || (visitorId && stats.visitorJourneys ? stats.visitorJourneys[visitorId] : undefined);
+    // 2. Capture Email OR Anonymous Auto-Session Dossier (No Login Required)
+    if (
+      (action === "capture_email" && email) ||
+      action === "send_dossier"
+    ) {
+      const resolvedVisitorId =
+        visitorId || behavior?.visitorId || "anonymous";
+      const storedBehavior =
+        resolvedVisitorId !== "anonymous" && stats.visitorJourneys
+          ? stats.visitorJourneys[resolvedVisitorId]
+          : undefined;
 
-      // Check if email was already recorded
-      const alreadyExists = stats.capturedEmails.some(
-        (entry) => entry.email.toLowerCase() === cleanEmail
-      );
+      const currentBehavior: VisitorBehavior | undefined = behavior
+        ? { ...(storedBehavior || {}), ...behavior }
+        : storedBehavior;
 
-      if (!alreadyExists) {
-        stats.capturedEmails.push({
-          email: cleanEmail,
-          timestamp: new Date().toISOString(),
-          visitorId: visitorId || "anonymous",
-        });
+      const cleanEmail = String(
+        email || currentBehavior?.email || ""
+      )
+        .trim()
+        .toLowerCase();
 
-        if (currentBehavior && visitorId) {
+      const geo = extractGeoFromHeaders(req.headers);
+      if (currentBehavior) {
+        if (cleanEmail) currentBehavior.email = cleanEmail;
+        if (geo && !currentBehavior.geo) currentBehavior.geo = geo;
+        const scored = calculateLeadScore(currentBehavior);
+        currentBehavior.leadScore = currentBehavior.leadScore ?? scored.score;
+        currentBehavior.leadTemperature =
+          currentBehavior.leadTemperature ?? scored.temperature;
+
+        if (resolvedVisitorId !== "anonymous") {
           if (!stats.visitorJourneys) stats.visitorJourneys = {};
-          stats.visitorJourneys[visitorId] = currentBehavior;
+          stats.visitorJourneys[resolvedVisitorId] = currentBehavior;
         }
+      }
 
-        await saveStats(stats);
+      let shouldSendEmail = action === "send_dossier";
 
+      if (action === "capture_email" && cleanEmail) {
+        const alreadyExists = stats.capturedEmails.some(
+          (entry) => entry.email.toLowerCase() === cleanEmail
+        );
+        if (!alreadyExists) {
+          stats.capturedEmails.push({
+            email: cleanEmail,
+            timestamp: new Date().toISOString(),
+            visitorId: resolvedVisitorId,
+          });
+          shouldSendEmail = true;
+        }
+      }
+
+      await saveStats(stats);
+
+      if (cleanEmail) {
         await forwardToN8nVisitorWebhook({
-          action: "capture_email",
+          action,
           email: cleanEmail,
-          visitorId: visitorId || "anonymous",
+          visitorId: resolvedVisitorId,
           behavior: currentBehavior,
         });
+      }
 
-        // Generate behavior HTML report
+      if (shouldSendEmail) {
+        const temp = currentBehavior?.leadTemperature || "COLD";
+        const tempEmoji =
+          temp === "HOT" ? "🔥 HOT" : temp === "WARM" ? "⚡ WARM" : "❄️ COLD";
+        const score = Number(currentBehavior?.leadScore || 0);
+        const dossierReason =
+          reason ||
+          (action === "capture_email"
+            ? "Visitor Email Capture"
+            : "Anonymous Session Activity");
+        const identityLabel =
+          cleanEmail || resolvedVisitorId || "Anonymous Visitor";
         const behaviorReportHtml = generateBehaviorHtml(currentBehavior);
 
-        // Send alert email to akvorix.support@gmail.com
         try {
           const resendRes = await resend.emails.send({
             from: "onboarding@resend.dev",
             to: NOTIFICATION_EMAIL,
-            subject: `🎯 Lead Captured with Behavior: ${cleanEmail}`,
+            subject: `[${tempEmoji} ${score}/100] AKVORIX — ${identityLabel} (${dossierReason})`,
             html: `
-              <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, sans-serif; max-width: 650px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px; background-color: #ffffff;">
-                <div style="margin-bottom: 20px;">
+              <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, sans-serif; max-width: 680px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px; background-color: #ffffff;">
+                <div style="margin-bottom: 16px;">
                   <span style="background: linear-gradient(135deg, #6B3F69, #8B5F89); color: white; padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: bold; text-transform: uppercase;">Akvorix Lead Radar</span>
                 </div>
-                <h2 style="color: #111827; margin: 0 0 16px 0; font-size: 20px;">Visitor Email & Behavior Dossier</h2>
-                <p style="color: #4b5563; font-size: 14px; line-height: 1.5; margin-bottom: 24px;">
-                  A visitor has submitted their email on the website. Here is their identity and complete browsing activity:
-                </p>
-                <div style="background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
+                <h2 style="color: #111827; margin: 0 0 12px 0; font-size: 20px;">Visitor Behavior Dossier (${dossierReason})</h2>
+                <div style="background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin-bottom: 20px;">
                   <table style="width: 100%; border-collapse: collapse;">
                     <tr>
                       <td style="padding: 6px 0; color: #6b7280; font-size: 13px; width: 130px;">Email Address:</td>
-                      <td style="padding: 6px 0; color: #111827; font-size: 16px; font-weight: 700;">${cleanEmail}</td>
+                      <td style="padding: 6px 0; color: #111827; font-size: 15px; font-weight: 700;">${cleanEmail || "Anonymous (No Login)"}</td>
                     </tr>
                     <tr>
                       <td style="padding: 6px 0; color: #6b7280; font-size: 13px;">Visitor ID:</td>
-                      <td style="padding: 6px 0; color: #4b5563; font-size: 13px; font-family: monospace;">${visitorId || "First Visit"}</td>
+                      <td style="padding: 6px 0; color: #4b5563; font-size: 13px; font-family: monospace;">${resolvedVisitorId}</td>
                     </tr>
                     <tr>
                       <td style="padding: 6px 0; color: #6b7280; font-size: 13px;">Captured At:</td>
@@ -209,20 +268,23 @@ export async function POST(req: Request) {
                 ${behaviorReportHtml}
 
                 <div style="border-top: 1px solid #e5e7eb; padding-top: 16px; margin-top: 24px; text-align: center; color: #9ca3af; font-size: 12px;">
-                  Akvorix Automated Visitor Tracker & Lead Capture Intelligence
+                  Akvorix Anonymous Visitor Tracker & Lead Capture Intelligence
                 </div>
               </div>
             `,
           });
-          console.log("Resend lead delivery response:", resendRes);
+          console.log("Resend dossier delivery response:", resendRes);
         } catch (emailErr) {
-          console.error("Failed to send lead alert email:", emailErr);
+          console.error("Failed to send visitor dossier email:", emailErr);
         }
       }
 
       return NextResponse.json({
         success: true,
-        message: "Email captured successfully with behavior report",
+        message:
+          action === "capture_email"
+            ? "Email captured successfully with behavior report"
+            : "Anonymous visitor dossier processed",
         totalCaptured: stats.capturedEmails.length,
       });
     }
