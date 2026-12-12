@@ -3,68 +3,15 @@ import Link from "next/link";
 import { ArrowRight, Clock, Search } from "lucide-react";
 import { FadeIn, StaggerContainer, StaggerItem } from "@/components/animations/FadeIn";
 import { CTASection } from "@/components/sections/CTASection";
+import { blogPosts as posts } from "@/lib/blog";
 
 export const metadata: Metadata = {
   title: "Blog & Insights — AI Automation Resources | AKVORIX",
   description: "Learn how to automate your business. Read our latest guides, tutorials, and case studies on AI automation, n8n, custom agents, and more.",
+  alternates: {
+    canonical: "/blog",
+  },
 };
-
-const posts = [
-  {
-    slug: "ai-automation-roi-guide",
-    category: "Guide",
-    readTime: "8 min read",
-    title: "How to Calculate the ROI of AI Automation (With Real Examples)",
-    excerpt: "Most businesses underestimate how much manual processes cost them. This guide walks through a framework to calculate exact ROI from automation investments.",
-    date: "Jul 15, 2026",
-    categoryColor: "text-primary bg-primary/10 border-primary/20",
-  },
-  {
-    slug: "n8n-vs-zapier-2026",
-    category: "Comparison",
-    readTime: "6 min read",
-    title: "n8n vs Zapier in 2026: Which Automation Platform Is Right for Your Business?",
-    excerpt: "Both tools automate workflows, but they're built for very different needs. Here's an honest breakdown of when to use each — and when to use neither.",
-    date: "Jul 10, 2026",
-    categoryColor: "text-accent bg-accent/10 border-accent/20",
-  },
-  {
-    slug: "ai-agents-business-guide",
-    category: "Deep Dive",
-    readTime: "12 min read",
-    title: "AI Agents Explained: The Plain-English Guide for Business Owners",
-    excerpt: "You keep hearing about 'AI agents.' But what actually are they, what can they do for your business, and how are they different from chatbots?",
-    date: "Jul 5, 2026",
-    categoryColor: "text-violet-400 bg-violet-500/10 border-violet-500/20",
-  },
-  {
-    slug: "automate-customer-support",
-    category: "Tutorial",
-    readTime: "10 min read",
-    title: "How We Automate 80% of Customer Support Without Annoying Users",
-    excerpt: "The secret to AI customer support isn't better AI—it's better handoffs to humans. Learn our framework for deploying support agents that actually help.",
-    date: "Jun 28, 2026",
-    categoryColor: "text-green-400 bg-green-500/10 border-green-500/20",
-  },
-  {
-    slug: "healthcare-hipaa-ai",
-    category: "Industry",
-    readTime: "7 min read",
-    title: "HIPAA Compliant AI: What Healthcare Practices Need to Know",
-    excerpt: "A breakdown of what makes an AI system HIPAA compliant, what tools you can and can't use, and how to safely automate patient intake.",
-    date: "Jun 15, 2026",
-    categoryColor: "text-orange-400 bg-orange-500/10 border-orange-500/20",
-  },
-  {
-    slug: "real-estate-lead-routing",
-    category: "Case Study",
-    readTime: "5 min read",
-    title: "How to Route Real Estate Leads in Under 5 Seconds with n8n",
-    excerpt: "Speed to lead is everything in real estate. Here is the exact architecture we use to capture, enrich, and route Zillow leads to agents instantly.",
-    date: "Jun 02, 2026",
-    categoryColor: "text-cyan-400 bg-cyan-500/10 border-cyan-500/20",
-  },
-];
 
 export default function BlogPage() {
   return (

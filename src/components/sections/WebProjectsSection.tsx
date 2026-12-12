@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import Image from 'next/image';
 import gsap from 'gsap';
 import { Flip } from 'gsap/Flip';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -373,7 +374,12 @@ export default function WebProjectsSection() {
                   ref={el => {imageContainerRefs.current[i] = el}}
                   className="projects-image-container"
                 >
-                  <img src={p.image} alt={p.alt} />
+                  <Image
+                    src={p.image}
+                    alt={p.alt}
+                    fill
+                    sizes="(max-width: 768px) 90vw, 420px"
+                  />
                   <div className="projects-card-title-overlay">
                     <span className="projects-card-title-top">{p.titleTop}</span>
                     <span className="projects-card-title-bottom">{p.titleBottom}</span>
@@ -496,7 +502,13 @@ function CaseStudyPage({ project, onClose }: { project: any, onClose: () => void
 
       <div className="case-study-page-hero">
         <div className="case-study-page-hero-img-wrapper">
-          <img src={project.image} alt={project.alt} className="case-study-page-hero-img" />
+          <Image
+            src={project.image}
+            alt={project.alt}
+            fill
+            sizes="100vw"
+            className="case-study-page-hero-img"
+          />
         </div>
         <div className="case-study-page-hero-overlay">
           <div className="case-study-page-container">
@@ -584,7 +596,13 @@ function CaseStudyPage({ project, onClose }: { project: any, onClose: () => void
               {project.screenshots.map((shot: any, idx: number) => (
                 <div key={idx} className={`case-study-gallery-card ${shot.isLandscape ? 'landscape' : ''}`}>
                   <div className="gallery-img-wrapper">
-                    <img src={shot.src} alt={shot.label} className="gallery-img" />
+                    <Image
+                      src={shot.src}
+                      alt={shot.label}
+                      fill
+                      sizes={shot.isLandscape ? "(max-width: 768px) 90vw, 520px" : "(max-width: 768px) 70vw, 280px"}
+                      className="gallery-img"
+                    />
                   </div>
                   <span className="gallery-img-label">{shot.label}</span>
                 </div>
