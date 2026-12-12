@@ -22,9 +22,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: `${service.title} — AKVORIX`,
     description: service.description,
+    alternates: {
+      canonical: `/services/${service.slug}`,
+    },
     openGraph: {
       title: `${service.title} | AKVORIX AI Automation`,
       description: service.description,
+      url: `https://akvorix.com/services/${service.slug}`,
     },
   };
 }
@@ -38,13 +42,25 @@ export default function ServicePage({ params }: Props) {
     "@type": "Service",
     name: service.title,
     description: service.description,
+    url: `https://akvorix.com/services/${service.slug}`,
     provider: { "@type": "Organization", name: "AKVORIX", url: "https://akvorix.com" },
     areaServed: ["US", "GB", "IN"],
+  };
+
+  const breadcrumbJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: "https://akvorix.com/" },
+      { "@type": "ListItem", position: 2, name: "Services", item: "https://akvorix.com/services" },
+      { "@type": "ListItem", position: 3, name: service.title, item: `https://akvorix.com/services/${service.slug}` },
+    ],
   };
 
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }} />
 
       {/* Hero */}
       <section className="relative overflow-hidden pt-[114px] pb-14 sm:pt-32 sm:pb-16 md:pt-36 md:pb-24" aria-labelledby="service-heading">

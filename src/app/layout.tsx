@@ -11,6 +11,9 @@ import { VisitorBehaviorTracker } from "@/components/analytics/VisitorBehaviorTr
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://akvorix.com"),
+  alternates: {
+    canonical: "./",
+  },
   title: {
     default: "AKVORIX — AI Automation Agency | Save Time, Cut Costs, Scale Business",
     template: "%s | AKVORIX",

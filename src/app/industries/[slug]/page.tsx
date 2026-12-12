@@ -20,6 +20,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: `AI Automation for ${industry.title} — AKVORIX`,
     description: industry.description,
+    alternates: {
+      canonical: `/industries/${industry.slug}`,
+    },
+    openGraph: {
+      title: `AI Automation for ${industry.title} | AKVORIX`,
+      description: industry.description,
+      url: `https://akvorix.com/industries/${industry.slug}`,
+    },
   };
 }
 
@@ -27,8 +35,22 @@ export default function IndustryPage({ params }: Props) {
   const industry = getIndustry(params.slug);
   if (!industry) notFound();
 
+  const breadcrumbJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: "https://akvorix.com/" },
+      { "@type": "ListItem", position: 2, name: "Industries", item: "https://akvorix.com/industries" },
+      { "@type": "ListItem", position: 3, name: industry.title, item: `https://akvorix.com/industries/${industry.slug}` },
+    ],
+  };
+
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+      />
       {/* Hero */}
       <section className="relative overflow-hidden pt-[114px] pb-14 sm:pt-32 sm:pb-16 md:pt-36 md:pb-24" aria-labelledby="industry-heading">
         <div className="absolute inset-0 radial-glow-primary opacity-40" aria-hidden="true" />
