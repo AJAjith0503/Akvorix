@@ -26,7 +26,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     openGraph: {
       title: `AI Automation for ${industry.title} | AKVORIX`,
       description: industry.description,
-      url: `https://akvorix.com/industries/${industry.slug}`,
+      url: `https://www.akvorix.com/industries/${industry.slug}`,
     },
   };
 }
@@ -39,9 +39,9 @@ export default function IndustryPage({ params }: Props) {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      { "@type": "ListItem", position: 1, name: "Home", item: "https://akvorix.com/" },
-      { "@type": "ListItem", position: 2, name: "Industries", item: "https://akvorix.com/industries" },
-      { "@type": "ListItem", position: 3, name: industry.title, item: `https://akvorix.com/industries/${industry.slug}` },
+      { "@type": "ListItem", position: 1, name: "Home", item: "https://www.akvorix.com/" },
+      { "@type": "ListItem", position: 2, name: "Industries", item: "https://www.akvorix.com/industries" },
+      { "@type": "ListItem", position: 3, name: industry.title, item: `https://www.akvorix.com/industries/${industry.slug}` },
     ],
   };
 

@@ -26,7 +26,7 @@ export const metadata: Metadata = {
   description:
     "Explore how AKVORIX uses cookies, local storage, and tracking technologies. Review our complete cookie inventory and configure your privacy preferences.",
   alternates: {
-    canonical: "https://akvorix.com/cookies",
+    canonical: "https://www.akvorix.com/cookies",
   },
 };
 

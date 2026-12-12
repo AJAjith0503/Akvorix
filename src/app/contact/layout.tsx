@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     title: "Contact AKVORIX — Book a Free AI Automation Discovery Call",
     description:
       "Speak with AKVORIX AI specialists about workflow automation, custom AI agents, and business process optimization.",
-    url: "https://akvorix.com/contact",
+    url: "https://www.akvorix.com/contact",
   },
 };
 

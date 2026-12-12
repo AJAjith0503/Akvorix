@@ -3,7 +3,7 @@ import { services } from "@/lib/services";
 import { industries } from "@/lib/industries";
 import { blogPosts } from "@/lib/blog";
 
-const BASE_URL = "https://akvorix.com";
+const BASE_URL = "https://www.akvorix.com";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const now = new Date();

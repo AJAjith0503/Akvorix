@@ -9,7 +9,7 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ["/api/"],
       },
     ],
-    sitemap: "https://akvorix.com/sitemap.xml",
-    host: "https://akvorix.com",
+    sitemap: "https://www.akvorix.com/sitemap.xml",
+    host: "https://www.akvorix.com",
   };
 }

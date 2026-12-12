@@ -28,7 +28,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     openGraph: {
       title: `${service.title} | AKVORIX AI Automation`,
       description: service.description,
-      url: `https://akvorix.com/services/${service.slug}`,
+      url: `https://www.akvorix.com/services/${service.slug}`,
     },
   };
 }
@@ -42,8 +42,8 @@ export default function ServicePage({ params }: Props) {
     "@type": "Service",
     name: service.title,
     description: service.description,
-    url: `https://akvorix.com/services/${service.slug}`,
-    provider: { "@type": "Organization", name: "AKVORIX", url: "https://akvorix.com" },
+    url: `https://www.akvorix.com/services/${service.slug}`,
+    provider: { "@type": "Organization", name: "AKVORIX", url: "https://www.akvorix.com" },
     areaServed: ["US", "GB", "IN"],
   };
 
@@ -51,9 +51,9 @@ export default function ServicePage({ params }: Props) {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      { "@type": "ListItem", position: 1, name: "Home", item: "https://akvorix.com/" },
-      { "@type": "ListItem", position: 2, name: "Services", item: "https://akvorix.com/services" },
-      { "@type": "ListItem", position: 3, name: service.title, item: `https://akvorix.com/services/${service.slug}` },
+      { "@type": "ListItem", position: 1, name: "Home", item: "https://www.akvorix.com/" },
+      { "@type": "ListItem", position: 2, name: "Services", item: "https://www.akvorix.com/services" },
+      { "@type": "ListItem", position: 3, name: service.title, item: `https://www.akvorix.com/services/${service.slug}` },
     ],
   };
 

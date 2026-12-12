@@ -10,7 +10,7 @@ import { FirstVisitEmailModal } from "@/components/ui/FirstVisitEmailModal";
 import { VisitorBehaviorTracker } from "@/components/analytics/VisitorBehaviorTracker";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://akvorix.com"),
+  metadataBase: new URL("https://www.akvorix.com"),
   alternates: {
     canonical: "./",
   },
@@ -39,7 +39,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "en_US",
-    url: "https://akvorix.com",
+    url: "https://www.akvorix.com",
     siteName: "AKVORIX",
     title: "AKVORIX — AI Automation Agency | Save Time, Cut Costs, Scale Business",
     description:

@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   description:
     "AKVORIX helps businesses automate operations using AI Agents, Workflow Automation, and Custom Software. Save hundreds of hours, reduce costs by 60%, and scale without limits.",
   alternates: {
-    canonical: "https://akvorix.com",
+    canonical: "https://www.akvorix.com",
   },
 };
 
@@ -21,8 +21,8 @@ const jsonLd = {
   "@context": "https://schema.org",
   "@type": "Organization",
   name: "AKVORIX",
-  url: "https://akvorix.com",
-  logo: "https://akvorix.com/logo.png",
+  url: "https://www.akvorix.com",
+  logo: "https://www.akvorix.com/icon.png",
   description: "AI Automation Agency helping businesses automate operations, reduce costs, and scale using artificial intelligence.",
   contactPoint: {
     "@type": "ContactPoint",

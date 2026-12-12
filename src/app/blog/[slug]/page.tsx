@@ -28,7 +28,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       type: "article",
       title: post.title,
       description: post.excerpt,
-      url: `https://akvorix.com/blog/${post.slug}`,
+      url: `https://www.akvorix.com/blog/${post.slug}`,
       publishedTime: post.isoDate,
     },
   };
@@ -47,27 +47,27 @@ export default function BlogPostPage({ params }: Props) {
     author: {
       "@type": "Organization",
       name: "AKVORIX",
-      url: "https://akvorix.com",
+      url: "https://www.akvorix.com",
     },
     publisher: {
       "@type": "Organization",
       name: "AKVORIX",
-      url: "https://akvorix.com",
+      url: "https://www.akvorix.com",
       logo: {
         "@type": "ImageObject",
-        url: "https://akvorix.com/icon.png",
+        url: "https://www.akvorix.com/icon.png",
       },
     },
-    mainEntityOfPage: `https://akvorix.com/blog/${post.slug}`,
+    mainEntityOfPage: `https://www.akvorix.com/blog/${post.slug}`,
   };
 
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      { "@type": "ListItem", position: 1, name: "Home", item: "https://akvorix.com/" },
-      { "@type": "ListItem", position: 2, name: "Blog", item: "https://akvorix.com/blog" },
-      { "@type": "ListItem", position: 3, name: post.title, item: `https://akvorix.com/blog/${post.slug}` },
+      { "@type": "ListItem", position: 1, name: "Home", item: "https://www.akvorix.com/" },
+      { "@type": "ListItem", position: 2, name: "Blog", item: "https://www.akvorix.com/blog" },
+      { "@type": "ListItem", position: 3, name: post.title, item: `https://www.akvorix.com/blog/${post.slug}` },
     ],
   };
 
